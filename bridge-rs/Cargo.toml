@@ -1,0 +1,18 @@
+[package]
+name = "teco-web-bridge"
+version = "1.0.0"
+edition = "2021"
+description = "Ultra-tiny zero-dependency Rust portable bridge for TecoGamePad Web (native PICO PARK UDP 61515 / TCP 61516 protocol)"
+
+[[bin]]
+name = "TecoWebBridge"
+path = "src/main.rs"
+
+[dependencies]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

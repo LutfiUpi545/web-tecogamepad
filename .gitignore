@@ -5,3 +5,4 @@ __pycache__/
 *.pyc
 teco-protocol.json
 dist/
+bridge-rs/target/
