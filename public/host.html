@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TecoGamePad Web — PC Host</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/host.css" />
+</head>
+<body>
+  <main class="host-wrap">
+    <section class="qr-card">
+      <h1>TecoGamePad Web</h1>
+      <p class="sub">Scan QR atau buka URL di Wi-Fi lokal yang sama</p>
+      <div class="qr-box">
+        <img id="qrImg" src="/api/qr.svg" alt="QR Code TecoGamePad Web" />
+      </div>
+      <div id="joinUrlBox" class="url-box">Loading...</div>
+      <select id="ipSelect" class="ip-select" aria-label="Network Interface"></select>
+      <div id="bridgeStatus" class="bridge-status">Bridge: Checking...</div>
+    </section>
+
+    <section class="slots-card">
+      <div class="slots-head">
+        <h2>Connected Gamepads</h2>
+        <span id="playerCount">0 / 8</span>
+      </div>
+      <div id="slotsGrid" class="slots-grid"></div>
+    </section>
+  </main>
+
+  <script src="/host.js"></script>
+</body>
+</html>

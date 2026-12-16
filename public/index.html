@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>TecoGamePad Web</title>
+  <meta name="description" content="Web-based TecoGamePad matching the original plain UI with forgiving muscle-memory touch margins and automatic Keyboard & HID Gamepad detection." />
+  <meta name="theme-color" content="#FFFFFF" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <main id="padRoot" class="pad-root" aria-label="TecoGamePad">
+    <div id="connStatus" class="conn-status" aria-live="polite">Connecting...</div>
+
+    <!-- Left: 4 separate rounded-square D-Pad buttons (original TecoGamePad layout) -->
+    <section id="dpadZone" class="dpad-zone" aria-label="Directional Pad">
+      <div id="dpadGrid" class="dpad-grid">
+        <div id="dirUp" class="teco-key dpad-up" role="button" aria-label="Up"></div>
+        <div id="dirLeft" class="teco-key dpad-left" role="button" aria-label="Left"></div>
+        <div id="dirRight" class="teco-key dpad-right" role="button" aria-label="Right"></div>
+        <div id="dirDown" class="teco-key dpad-down" role="button" aria-label="Down"></div>
+      </div>
+    </section>
+
+    <!-- Right: 2 tall vertical rounded-rectangle buttons (B left, A right) -->
+    <section id="abZone" class="ab-zone" aria-label="Action Buttons">
+      <div id="abGroup" class="ab-group">
+        <div id="btnB" class="teco-key btn-rect" role="button" aria-label="B"></div>
+        <div id="btnA" class="teco-key btn-rect" role="button" aria-label="A"></div>
+      </div>
+    </section>
+
+    <!-- Bottom-center: horizontal START button -->
+    <section id="startZone" class="start-zone">
+      <div id="btnStart" class="teco-key btn-start" role="button" aria-label="START"></div>
+    </section>
+  </main>
+
+  <script src="./controller.js"></script>
+</body>
+</html>

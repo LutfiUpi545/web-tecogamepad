@@ -1,0 +1,13 @@
+{
+  "name": "web-tecogamepad",
+  "version": "1.0.0",
+  "description": "Zero-install Web-based TecoGamePad alternative for PICO PARK series (Touchscreen, Keyboard, and HID/Gamepad API) with local PC Host Bridge",
+  "type": "module",
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node test/verify.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
