@@ -260,8 +260,9 @@ export class TecoNativeClient extends EventEmitter {
 
       tcp.on('connect', () => {
         connected = true;
-        this.localBindAddress = tcp.localAddress || localAddress || null;
-        this._openUdpSender(localAddress);
+        const tcpLocal = tcp.localAddress && !tcp.localAddress.includes(':') ? tcp.localAddress : undefined;
+        this.localBindAddress = tcpLocal || localAddress || null;
+        this._openUdpSender(this.localBindAddress);
       });
 
       tcp.on('error', (err) => {
@@ -344,6 +345,11 @@ export class TecoNativeClient extends EventEmitter {
       this.udpSender.send(packet, this.hostUdpPort, this.hostAddress, (err) => {
         if (err) this.lastError = err.message;
       });
+      if (this.hostUdpPort !== this.udpHostPort) {
+        this.udpSender.send(packet, this.udpHostPort, this.hostAddress, (err) => {
+          if (err) this.lastError = err.message;
+        });
+      }
       this.packetsSent++;
     }
     return true;

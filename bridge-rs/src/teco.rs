@@ -72,6 +72,7 @@ pub struct TecoSlotStatus {
 struct SharedClientState {
     phase: &'static str,
     host_ip: String,
+    udp_host_port: u16,
     seq_time: u16,
     current_key: u32,
     udp_sender: Option<UdpSocket>,
@@ -102,6 +103,7 @@ impl TecoNativeClient {
         let shared = Arc::new(Mutex::new(SharedClientState {
             phase: "DISCOVERING",
             host_ip: String::new(),
+            udp_host_port,
             seq_time: 0,
             current_key: 0,
             udp_sender: None,
@@ -148,9 +150,18 @@ impl TecoNativeClient {
         }
         guard.seq_time = guard.seq_time.wrapping_add(1);
         let pkt = encode_input_packet(guard.seq_time, next_key);
+        let base_port = guard.udp_host_port;
         if let (Some(sock), Some(dst)) = (&guard.udp_sender, guard.host_udp_addr) {
+            let fb = if dst.port() != base_port {
+                Some(SocketAddr::new(dst.ip(), base_port))
+            } else {
+                None
+            };
             for _ in 0..TECO_REDUNDANT_SENDS {
                 let _ = sock.send_to(&pkt, dst);
+                if let Some(alt) = fb {
+                    let _ = sock.send_to(&pkt, alt);
+                }
             }
         }
     }
@@ -238,8 +249,7 @@ fn run_loop<F: Fn(TecoSlotStatus) + Send + Sync + 'static>(
         }
         emit_status(slot, &shared, cb.as_ref());
 
-        // Bind unique loopback alias 127.0.0.<slot> when connecting locally so PICO PARK sees up to 8 distinct devices
-        let (tcp_stream, local_bind_ip) = match connect_tcp_with_alias(host_ip, tcp_host_port, slot) {
+        let (tcp_stream, _alias_ip) = match connect_tcp_with_alias(host_ip, tcp_host_port, slot) {
             Ok(pair) => pair,
             Err(_) => {
                 sleep_interruptible(&stop, Duration::from_millis(1200));
@@ -247,22 +257,41 @@ fn run_loop<F: Fn(TecoSlotStatus) + Send + Sync + 'static>(
             }
         };
 
-        let udp_bind = match local_bind_ip {
-            Some(ip) => SocketAddr::new(IpAddr::V4(ip), 0),
-            None => SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0),
-        };
-        let udp_sender = match UdpSocket::bind(udp_bind) {
+        // Match exact local IP used by TCP session AND prefer original TecoGamePad UDP source port 12343
+        let tcp_local_ip = tcp_stream
+            .local_addr()
+            .map(|a| a.ip())
+            .unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
+
+        let udp_sender = match UdpSocket::bind(SocketAddr::new(tcp_local_ip, 12343))
+            .or_else(|_| UdpSocket::bind(SocketAddr::new(tcp_local_ip, 0)))
+            .or_else(|_| UdpSocket::bind("0.0.0.0:0"))
+        {
             Ok(s) => s,
-            Err(_) => match UdpSocket::bind("0.0.0.0:0") {
-                Ok(s) => s,
-                Err(_) => {
-                    sleep_interruptible(&stop, Duration::from_millis(1200));
-                    continue;
-                }
-            },
+            Err(_) => {
+                sleep_interruptible(&stop, Duration::from_millis(1200));
+                continue;
+            }
         };
 
         let host_udp_addr = SocketAddr::new(host_ip, host_udp_port);
+        let fallback_udp_addr = if host_udp_port != udp_host_port {
+            Some(SocketAddr::new(host_ip, udp_host_port))
+        } else {
+            None
+        };
+        let udp_local_str = udp_sender
+            .local_addr()
+            .map(|a| a.to_string())
+            .unwrap_or_else(|_| "?".into());
+        let tcp_local_str = tcp_stream
+            .local_addr()
+            .map(|a| a.to_string())
+            .unwrap_or_else(|_| "?".into());
+        println!(
+            "[P{slot}] Connected to PICO PARK at {host_ip} (UDP:{host_udp_port}, TCP:{tcp_host_port}) | local TCP={tcp_local_str} UDP={udp_local_str}"
+        );
+
         let tcp_reader = match tcp_stream.try_clone() {
             Ok(r) => r,
             Err(_) => {
@@ -289,6 +318,9 @@ fn run_loop<F: Fn(TecoSlotStatus) + Send + Sync + 'static>(
             if let (Some(sock), Some(dst)) = (&g.udp_sender, g.host_udp_addr) {
                 for _ in 0..TECO_REDUNDANT_SENDS {
                     let _ = sock.send_to(&initial_pkt, dst);
+                    if let Some(fb) = fallback_udp_addr {
+                        let _ = sock.send_to(&initial_pkt, fb);
+                    }
                 }
             }
         }
@@ -316,6 +348,9 @@ fn run_loop<F: Fn(TecoSlotStatus) + Send + Sync + 'static>(
                         let pkt = encode_input_packet(g.seq_time, g.current_key);
                         for _ in 0..TECO_REDUNDANT_SENDS {
                             let _ = sock.send_to(&pkt, dst);
+                            if let Some(fb) = fallback_udp_addr {
+                                let _ = sock.send_to(&pkt, fb);
+                            }
                         }
                     }
                 }

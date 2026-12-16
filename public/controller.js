@@ -154,6 +154,15 @@
   }
 
   function resolveDpadKeys(x, y) {
+    // 1. If finger is directly inside one of the 4 visual squares, emit that pure cardinal direction cleanly
+    for (const dir of ['up', 'down', 'left', 'right']) {
+      const dr = els[dir].getBoundingClientRect();
+      if (x >= dr.left && x <= dr.right && y >= dr.top && y <= dr.bottom) {
+        return [dir];
+      }
+    }
+
+    // 2. Outside the visual squares (forgiving muscle-memory margin), snap cleanly by angle
     const r = dpadGrid.getBoundingClientRect();
     const cx = r.left + r.width / 2;
     const cy = r.top + r.height / 2;
@@ -161,18 +170,16 @@
     const dy = y - cy;
     const dist = Math.hypot(dx, dy);
 
-    // Small center deadzone (~14% of D-pad width) so resting right in the hollow gap is neutral,
-    // while ANY drift outward (even far beyond the visual borders!) cleanly snaps to direction!
     const dead = r.width * 0.14;
     if (dist < dead) return [];
 
-    // Wide cardinal cones (±34 deg) + clean corner diagonals (22 deg) for blind muscle-memory accuracy
+    // Wide +/-41 deg cardinal cones so blind left/right presses never trigger accidental diagonals
     const deg = (Math.atan2(dy, dx) * 180) / Math.PI;
     const out = [];
-    if (deg >= -56 && deg <= 56) out.push('right');
-    if (deg >= 124 || deg <= -124) out.push('left');
-    if (deg >= 34 && deg <= 146) out.push('down');
-    if (deg <= -34 && deg >= -146) out.push('up');
+    if (deg >= -49 && deg <= 49) out.push('right');
+    if (deg >= 131 || deg <= -131) out.push('left');
+    if (deg >= 41 && deg <= 139) out.push('down');
+    if (deg <= -41 && deg >= -139) out.push('up');
     return out;
   }
 
