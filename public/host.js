@@ -11,6 +11,13 @@
 
   let meta = null;
   let players = [];
+  let hostWs = null;
+
+  function sendHostCmd(obj) {
+    if (hostWs && hostWs.readyState === WebSocket.OPEN) {
+      hostWs.send(JSON.stringify(obj));
+    }
+  }
 
   function setQR(url) {
     joinUrlBox.textContent = url;
@@ -48,12 +55,32 @@
     }
   }
 
+  const KEY_DEFS = [
+    ['up', '▲'], ['down', '▼'], ['left', '◀'], ['right', '▶'],
+    ['a', 'A'], ['b', 'B'], ['start', 'START'],
+  ];
+
+  function updateSlotKeysInPlace(slot, state, src) {
+    const card = slotsGrid.querySelector(`.slot-item[data-slot="${slot}"]`);
+    if (!card) return;
+    const srcEl = card.querySelector('.slot-src');
+    if (srcEl && src) {
+      const dev = card.dataset.device || 'Web';
+      srcEl.textContent = `${dev} • ${String(src).toUpperCase()}`;
+    }
+    for (const [k] of KEY_DEFS) {
+      const badge = card.querySelector(`.k[data-k="${k}"]`);
+      if (badge) badge.classList.toggle('on', Boolean(state && state[k]));
+    }
+  }
+
   function renderSlots() {
-    playerCount.textContent = `${players.length} / ${meta?.maxPlayers || 8}`;
+    const maxSlots = meta?.maxPlayers || 8;
+    playerCount.textContent = `${players.length} / ${maxSlots}`;
     const bySlot = new Map(players.map((p) => [p.slot, p]));
     slotsGrid.innerHTML = '';
 
-    for (let s = 1; s <= 8; s++) {
+    for (let s = 1; s <= maxSlots; s++) {
       const p = bySlot.get(s);
       const el = document.createElement('div');
       if (!p) {
@@ -63,22 +90,87 @@
         continue;
       }
 
-      el.className = 'slot-item';
+      el.className = `slot-item${p.muted ? ' muted' : ''}`;
+      el.dataset.slot = String(p.slot);
+      el.dataset.device = p.deviceLabel || 'Web';
+
       const st = p.state || {};
-      const keys = [
-        ['▲', st.up], ['▼', st.down], ['◀', st.left], ['▶', st.right],
-        ['A', st.a], ['B', st.b], ['START', st.start],
-      ];
-      const picoTag = p.picoConnected ? 'Connected' : 'Searching PICO PARK...';
-      el.innerHTML = `
-        <div class="slot-top">
-          <span>P${p.slot} • ${picoTag}</span>
-          <span class="slot-src">${p.deviceLabel || 'Web'} • ${(p.inputSource || 'touch').toUpperCase()}</span>
-        </div>
-        <div class="keys-row">
-          ${keys.map(([l, on]) => `<span class="k ${on ? 'on' : ''}">${l}</span>`).join('')}
-        </div>
-      `;
+      const picoTag = p.muted
+        ? 'Muted'
+        : p.picoConnected
+          ? 'Connected'
+          : 'Searching...';
+
+      const top = document.createElement('div');
+      top.className = 'slot-top';
+
+      const leftInfo = document.createElement('span');
+      leftInfo.className = `slot-badge${p.picoConnected && !p.muted ? ' ok' : ''}`;
+      leftInfo.textContent = `P${p.slot} • ${picoTag}`;
+
+      const srcSpan = document.createElement('span');
+      srcSpan.className = 'slot-src';
+      srcSpan.textContent = `${p.deviceLabel || 'Web'} • ${(p.inputSource || 'touch').toUpperCase()}`;
+
+      top.append(leftInfo, srcSpan);
+
+      const keysRow = document.createElement('div');
+      keysRow.className = 'keys-row';
+      for (const [k, label] of KEY_DEFS) {
+        const badge = document.createElement('span');
+        badge.className = `k${st[k] ? ' on' : ''}`;
+        badge.dataset.k = k;
+        badge.textContent = label;
+        keysRow.appendChild(badge);
+      }
+
+      const controls = document.createElement('div');
+      controls.className = 'slot-controls';
+
+      const sel = document.createElement('select');
+      sel.className = 'slot-select';
+      sel.title = 'Pindah atau tukar slot pemain (Live Swap)';
+      for (let target = 1; target <= maxSlots; target++) {
+        const opt = document.createElement('option');
+        opt.value = String(target);
+        const occ = bySlot.get(target);
+        if (target === p.slot) {
+          opt.textContent = `Slot P${target}`;
+        } else if (occ) {
+          opt.textContent = `Swap ↔ P${target}`;
+        } else {
+          opt.textContent = `Move → P${target}`;
+        }
+        if (target === p.slot) opt.selected = true;
+        sel.appendChild(opt);
+      }
+      sel.addEventListener('change', () => {
+        const target = Number(sel.value);
+        if (target && target !== p.slot) {
+          sendHostCmd({ type: 'reassign', from: p.slot, to: target });
+        }
+      });
+
+      const muteBtn = document.createElement('button');
+      muteBtn.type = 'button';
+      muteBtn.className = `slot-btn${p.muted ? ' active' : ''}`;
+      muteBtn.textContent = p.muted ? 'Unmute' : 'Mute';
+      muteBtn.title = p.muted ? 'Aktifkan kembali input ke PICO PARK' : 'Pause input HP sementara';
+      muteBtn.addEventListener('click', () => {
+        sendHostCmd({ type: 'mute', slot: p.slot, muted: !p.muted });
+      });
+
+      const kickBtn = document.createElement('button');
+      kickBtn.type = 'button';
+      kickBtn.className = 'slot-btn danger';
+      kickBtn.textContent = 'Kick';
+      kickBtn.title = 'Putuskan koneksi HP ini';
+      kickBtn.addEventListener('click', () => {
+        sendHostCmd({ type: 'kick', slot: p.slot });
+      });
+
+      controls.append(sel, muteBtn, kickBtn);
+      el.append(top, keysRow, controls);
       slotsGrid.appendChild(el);
     }
   }
@@ -88,6 +180,7 @@
   function connect() {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(`${proto}//${window.location.host}/ws?role=host`);
+    hostWs = ws;
     ws.addEventListener('message', (ev) => {
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }
@@ -107,11 +200,14 @@
         if (p) {
           p.state = msg.state;
           p.inputSource = msg.src || p.inputSource;
-          renderSlots();
+          updateSlotKeysInPlace(msg.slot, msg.state, p.inputSource);
         }
       }
     });
-    ws.addEventListener('close', () => setTimeout(connect, 1500));
+    ws.addEventListener('close', () => {
+      if (hostWs === ws) hostWs = null;
+      setTimeout(connect, 1500);
+    });
   }
 
   connect();

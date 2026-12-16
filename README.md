@@ -18,7 +18,8 @@ Versi web **zero-install** yang **100% kompatibel dengan protokol asli TecoGameP
   - **Touchscreen**: Multi-touch independen per jari.
   - **Keyboard**: `WASD` / panah (D-Pad), `Space`/`Z`/`K` (A), `X`/`J`/`Shift`/`Backspace` (B), `Enter`/`Esc` (START).
   - **HID / Gamepad Fisik**: Otomatis aktif via Standard Gamepad API (Xbox, PS4/DualSense, Switch Pro/Joy-Con, 8BitDo, USB/Bluetooth HID) + WebHID.
-- **Ultra-Ringan (Pure Rust, Zero External Crates)**: [`bridge-rs/`](bridge-rs/) dikompilasi menjadi single binary `TecoWebBridge.exe` (~437 KB) dengan seluruh aset web (`public/`) tertanam langsung di dalamnya.
+- **Host Slot Management (`/host`)**: Pindah/tukar slot antar HP (**Live Swap `P1`–`P8`** tanpa putus koneksi dari PICO PARK), **Mute/Unmute** sementara, dan **Kick** langsung dari browser PC sementara layar HP (`/`) tetap polos identik TecoGamePad asli.
+- **Ultra-Ringan (Pure Rust, Zero External Crates)**: [`bridge-rs/`](bridge-rs/) dikompilasi menjadi single binary `TecoWebBridge.exe` (~330–440 KB) dengan seluruh aset web (`public/`) tertanam langsung di dalamnya.
 
 ## Spesifikasi Protokol Asli TecoGamePad
 - **Auto-Discovery UDP (`61515`, source port `12342`)**: Mengirim 16-byte `PacketCommon` Ping (`size=16`, `tag=0xABCD`, `main=0`, `sub=0`) ke `127.0.0.1:61515` & broadcast LAN `255.255.255.255:61515`.

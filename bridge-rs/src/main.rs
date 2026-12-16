@@ -33,6 +33,7 @@ struct PlayerRecord {
     id: String,
     input_source: String,
     device_label: String,
+    muted: bool,
     pico_connected: bool,
     pico_phase: &'static str,
     state: PadState,
@@ -104,11 +105,12 @@ impl AppState {
             if let Some(p) = self.players.get(&slot) {
                 let st = p.teco.status();
                 items.push(format!(
-                    "{{\"slot\":{},\"id\":{},\"inputSource\":{},\"deviceLabel\":{},\"picoConnected\":{},\"picoPhase\":{},\"state\":{},\"connectedAt\":{}}}",
+                    "{{\"slot\":{},\"id\":{},\"inputSource\":{},\"deviceLabel\":{},\"muted\":{},\"picoConnected\":{},\"picoPhase\":{},\"state\":{},\"connectedAt\":{}}}",
                     p.slot,
                     escape_json(&p.id),
                     escape_json(&p.input_source),
                     escape_json(&p.device_label),
+                    p.muted,
                     st.connected,
                     escape_json(st.phase),
                     p.state.to_json(),
@@ -133,6 +135,43 @@ impl AppState {
         }
         (1..=MAX_PLAYERS).find(|s| !self.players.contains_key(s))
     }
+
+    fn find_slot_by_ws(&self, ws_id: u64) -> Option<usize> {
+        self.players.values().find(|p| p.ws_id == ws_id).map(|p| p.slot)
+    }
+}
+
+fn spawn_teco_for_slot(
+    state: &Arc<Mutex<AppState>>,
+    slot: usize,
+    udp_port: u16,
+    tcp_port: u16,
+    pico_host: Option<String>,
+    lan_ip: Option<Ipv4Addr>,
+) -> TecoNativeClient {
+    let state_cb = Arc::clone(state);
+    TecoNativeClient::spawn(slot, udp_port, tcp_port, pico_host, lan_ip, move |slot_st| {
+        let mut s = state_cb.lock().unwrap();
+        let target_ws = if let Some(p) = s.players.get_mut(&slot) {
+            p.pico_connected = slot_st.connected;
+            p.pico_phase = slot_st.phase;
+            Some(p.ws.clone())
+        } else {
+            None
+        };
+        if let Some(ws_sender) = target_ws {
+            let msg = format!(
+                "{{\"type\":\"pico_status\",\"connected\":{},\"phase\":{}}}",
+                slot_st.connected,
+                escape_json(slot_st.phase)
+            );
+            let _ = ws_sender.send_text(&msg);
+            let meta_msg = format!("{{\"type\":\"meta\",\"meta\":{}}}", s.build_meta_json());
+            let players_msg = format!("{{\"type\":\"players\",\"players\":{}}}", s.build_players_json());
+            s.broadcast_hosts(&meta_msg);
+            s.broadcast_hosts(&players_msg);
+        }
+    })
 }
 
 fn detect_primary_lan_ipv4() -> Ipv4Addr {
@@ -309,16 +348,128 @@ fn handle_ws(stream: TcpStream, role: String, state: Arc<Mutex<AppState>>) {
         let _ = sender.send_text(&init_msg);
 
         while let Ok(Some(text)) = reader.read_text() {
-            if get_str(&text, "type").as_deref() == Some("kick") {
-                if let Some(slot) = get_usize(&text, "slot") {
-                    let target_ws = {
-                        let st = state.lock().unwrap();
-                        st.players.get(&slot).map(|p| p.ws.clone())
-                    };
-                    if let Some(tws) = target_ws {
-                        tws.close();
+            match get_str(&text, "type").as_deref() {
+                Some("kick") => {
+                    if let Some(slot) = get_usize(&text, "slot") {
+                        let target_ws = {
+                            let st = state.lock().unwrap();
+                            if let Some(p) = st.players.get(&slot) {
+                                p.teco.update_state(PadState::default());
+                                Some(p.ws.clone())
+                            } else {
+                                None
+                            }
+                        };
+                        if let Some(tws) = target_ws {
+                            let _ = tws.send_text("{\"type\":\"kicked\"}");
+                            tws.close();
+                        }
                     }
                 }
+                Some("mute") => {
+                    if let Some(slot) = get_usize(&text, "slot") {
+                        let muted = get_bool(&text, "muted");
+                        let mut st = state.lock().unwrap();
+                        if let Some(p) = st.players.get_mut(&slot) {
+                            p.muted = muted;
+                            p.teco.update_state(if muted { PadState::default() } else { p.state });
+                            let players_msg =
+                                format!("{{\"type\":\"players\",\"players\":{}}}", st.build_players_json());
+                            st.broadcast_hosts(&players_msg);
+                            println!("[Host] P{slot} {}", if muted { "muted" } else { "unmuted" });
+                        }
+                    }
+                }
+                Some("reassign") => {
+                    let from = match get_usize(&text, "from") {
+                        Some(v) if (1..=MAX_PLAYERS).contains(&v) => v,
+                        _ => continue,
+                    };
+                    let to = match get_usize(&text, "to") {
+                        Some(v) if (1..=MAX_PLAYERS).contains(&v) => v,
+                        _ => continue,
+                    };
+                    if from == to {
+                        continue;
+                    }
+
+                    let mut notifications: Vec<(WsSender, String)> = Vec::new();
+                    {
+                        let mut st = state.lock().unwrap();
+                        if !st.players.contains_key(&from) {
+                            continue;
+                        }
+
+                        if st.players.contains_key(&to) {
+                            // Live swap: keep both active PICO PARK TCP/UDP sessions alive and swap phone routing!
+                            let mut pa = st.players.remove(&from).unwrap();
+                            let mut pb = st.players.remove(&to).unwrap();
+
+                            std::mem::swap(&mut pa.teco, &mut pb.teco);
+                            pa.slot = to;
+                            pb.slot = from;
+
+                            let st_a = pa.teco.status();
+                            pa.pico_connected = st_a.connected;
+                            pa.pico_phase = st_a.phase;
+                            pa.teco.update_state(if pa.muted { PadState::default() } else { pa.state });
+
+                            let st_b = pb.teco.status();
+                            pb.pico_connected = st_b.connected;
+                            pb.pico_phase = st_b.phase;
+                            pb.teco.update_state(if pb.muted { PadState::default() } else { pb.state });
+
+                            notifications.push((
+                                pa.ws.clone(),
+                                format!("{{\"type\":\"assigned\",\"slot\":{},\"picoConnected\":{}}}", pa.slot, pa.pico_connected),
+                            ));
+                            notifications.push((
+                                pb.ws.clone(),
+                                format!("{{\"type\":\"assigned\",\"slot\":{},\"picoConnected\":{}}}", pb.slot, pb.pico_connected),
+                            ));
+
+                            st.players.insert(to, pa);
+                            st.players.insert(from, pb);
+                            println!("[Host] Swapped P{from} <-> P{to} (live)");
+                        } else {
+                            // Move to empty slot: release old loopback IP cleanly and bind new slot IP
+                            let mut pa = st.players.remove(&from).unwrap();
+                            pa.teco.update_state(PadState::default());
+                            pa.teco.stop();
+
+                            let new_teco = spawn_teco_for_slot(
+                                &state,
+                                to,
+                                st.udp_port,
+                                st.tcp_port,
+                                st.pico_host.clone(),
+                                Some(st.lan_ip),
+                            );
+                            pa.slot = to;
+                            pa.pico_connected = false;
+                            pa.pico_phase = "DISCOVERING";
+                            pa.teco = new_teco;
+
+                            notifications.push((
+                                pa.ws.clone(),
+                                format!("{{\"type\":\"assigned\",\"slot\":{to},\"picoConnected\":false}}"),
+                            ));
+                            st.players.insert(to, pa);
+                            println!("[Host] Moved P{from} -> P{to}");
+                        }
+
+                        let players_msg =
+                            format!("{{\"type\":\"players\",\"players\":{}}}", st.build_players_json());
+                        let meta_msg = format!("{{\"type\":\"meta\",\"meta\":{}}}", st.build_meta_json());
+                        st.broadcast_hosts(&players_msg);
+                        st.broadcast_hosts(&meta_msg);
+                    }
+
+                    for (ws_s, msg) in notifications {
+                        let _ = ws_s.send_text(&msg);
+                    }
+                }
+                _ => {}
             }
         }
 
@@ -329,8 +480,6 @@ fn handle_ws(stream: TcpStream, role: String, state: Arc<Mutex<AppState>>) {
     }
 
     // Player WebSocket session
-    let mut assigned_slot: Option<usize> = None;
-
     while let Ok(Some(text)) = reader.read_text() {
         match get_str(&text, "type").as_deref() {
             Some("hello") => {
@@ -341,40 +490,16 @@ fn handle_ws(stream: TcpStream, role: String, state: Arc<Mutex<AppState>>) {
 
                 let slot_opt = {
                     let mut st = state.lock().unwrap();
-                    if let Some(slot) = st.find_free_slot(pref) {
-                        let udp_port = st.udp_port;
-                        let tcp_port = st.tcp_port;
-                        let pico_host = st.pico_host.clone();
-                        let lan_ip = Some(st.lan_ip);
-
-                        let state_cb = Arc::clone(&state);
-                        let sender_cb = sender.clone();
-
-                        let teco_client = TecoNativeClient::spawn(
+                    if let Some(existing) = st.find_slot_by_ws(ws_id) {
+                        Some(existing)
+                    } else if let Some(slot) = st.find_free_slot(pref) {
+                        let teco_client = spawn_teco_for_slot(
+                            &state,
                             slot,
-                            udp_port,
-                            tcp_port,
-                            pico_host,
-                            lan_ip,
-                            move |slot_st| {
-                                let mut s = state_cb.lock().unwrap();
-                                if let Some(p) = s.players.get_mut(&slot) {
-                                    if p.ws_id == ws_id {
-                                        p.pico_connected = slot_st.connected;
-                                        p.pico_phase = slot_st.phase;
-                                        let msg = format!(
-                                            "{{\"type\":\"pico_status\",\"connected\":{},\"phase\":{}}}",
-                                            slot_st.connected,
-                                            escape_json(slot_st.phase)
-                                        );
-                                        let _ = sender_cb.send_text(&msg);
-                                        let meta_msg = format!("{{\"type\":\"meta\",\"meta\":{}}}", s.build_meta_json());
-                                        let players_msg = format!("{{\"type\":\"players\",\"players\":{}}}", s.build_players_json());
-                                        s.broadcast_hosts(&meta_msg);
-                                        s.broadcast_hosts(&players_msg);
-                                    }
-                                }
-                            },
+                            st.udp_port,
+                            st.tcp_port,
+                            st.pico_host.clone(),
+                            Some(st.lan_ip),
                         );
 
                         let now_ms = SystemTime::now()
@@ -389,6 +514,7 @@ fn handle_ws(stream: TcpStream, role: String, state: Arc<Mutex<AppState>>) {
                                 id: client_id.unwrap_or_else(|| format!("p{slot}")),
                                 input_source,
                                 device_label,
+                                muted: false,
                                 pico_connected: false,
                                 pico_phase: "DISCOVERING",
                                 state: PadState::default(),
@@ -408,7 +534,6 @@ fn handle_ws(stream: TcpStream, role: String, state: Arc<Mutex<AppState>>) {
                 };
 
                 if let Some(slot) = slot_opt {
-                    assigned_slot = Some(slot);
                     let msg = format!(
                         "{{\"type\":\"assigned\",\"slot\":{slot},\"picoConnected\":false}}"
                     );
@@ -421,10 +546,6 @@ fn handle_ws(stream: TcpStream, role: String, state: Arc<Mutex<AppState>>) {
                 }
             }
             Some("input") => {
-                let slot = match assigned_slot {
-                    Some(s) => s,
-                    None => continue,
-                };
                 let src = get_str(&text, "src");
                 let pad_state = match get_object(&text, "s") {
                     Some(obj) => PadState {
@@ -440,13 +561,19 @@ fn handle_ws(stream: TcpStream, role: String, state: Arc<Mutex<AppState>>) {
                 };
 
                 let mut st = state.lock().unwrap();
+                let slot = match st.find_slot_by_ws(ws_id) {
+                    Some(s) => s,
+                    None => continue,
+                };
                 let mut host_msg = None;
                 if let Some(p) = st.players.get_mut(&slot) {
                     p.state = pad_state;
                     if let Some(s) = src {
                         p.input_source = s;
                     }
-                    p.teco.update_state(pad_state);
+                    if !p.muted {
+                        p.teco.update_state(pad_state);
+                    }
                     host_msg = Some(format!(
                         "{{\"type\":\"input\",\"slot\":{},\"src\":{},\"state\":{}}}",
                         slot,
@@ -463,15 +590,11 @@ fn handle_ws(stream: TcpStream, role: String, state: Arc<Mutex<AppState>>) {
     }
 
     // Cleanup on disconnect
-    if let Some(slot) = assigned_slot {
+    {
         let mut st = state.lock().unwrap();
-        let should_remove = st
-            .players
-            .get(&slot)
-            .map(|p| p.ws_id == ws_id)
-            .unwrap_or(false);
-        if should_remove {
+        if let Some(slot) = st.find_slot_by_ws(ws_id) {
             if let Some(p) = st.players.remove(&slot) {
+                p.teco.update_state(PadState::default());
                 p.teco.stop();
             }
             let players_msg = format!("{{\"type\":\"players\",\"players\":{}}}", st.build_players_json());

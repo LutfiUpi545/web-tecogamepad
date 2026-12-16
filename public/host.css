@@ -106,7 +106,7 @@ body {
 
 .slots-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
   gap: 10px;
 }
 
@@ -120,12 +120,18 @@ body {
   gap: 8px;
 }
 
+.slot-item.muted {
+  background: #F4F5F8;
+  border-color: #CFD4DF;
+  opacity: 0.78;
+}
+
 .slot-item.empty {
   border-style: dashed;
   color: #8A8F9D;
   align-items: center;
   justify-content: center;
-  min-height: 92px;
+  min-height: 112px;
   font-size: 0.84rem;
 }
 
@@ -133,14 +139,20 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 0.85rem;
+  gap: 6px;
+  font-size: 0.82rem;
   font-weight: 700;
 }
 
+.slot-badge.ok {
+  color: #1D6E3B;
+}
+
 .slot-src {
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   color: #606470;
   font-weight: 600;
+  text-align: right;
 }
 
 .keys-row {
@@ -162,4 +174,57 @@ body {
 .k.on {
   background: #E04B4B;
   color: #FFFFFF;
+}
+
+.slot-controls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-top: 4px;
+  border-top: 1px solid #ECEEF3;
+}
+
+.slot-select {
+  flex: 1;
+  min-width: 0;
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid #CFD4DF;
+  background: #FFFFFF;
+  color: #1D1F26;
+  cursor: pointer;
+}
+
+.slot-btn {
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid #CFD4DF;
+  background: #FFFFFF;
+  color: #343844;
+  cursor: pointer;
+}
+
+.slot-btn:hover {
+  background: #F0F2F7;
+}
+
+.slot-btn.active {
+  background: #FFF3D6;
+  border-color: #E3B652;
+  color: #7A5200;
+}
+
+.slot-btn.danger {
+  color: #B42318;
+  border-color: #F2C6C2;
+}
+
+.slot-btn.danger:hover {
+  background: #FEECEB;
 }

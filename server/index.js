@@ -103,6 +103,7 @@ function serializePlayers() {
         id: p.id,
         inputSource: p.inputSource,
         deviceLabel: p.deviceLabel,
+        muted: Boolean(p.muted),
         picoConnected: Boolean(tecoSt?.connected),
         picoPhase: tecoSt?.phase || 'OFF',
         state: p.state,
@@ -234,6 +235,13 @@ const httpServer = http.createServer((req, res) => {
 
 const wss = new MiniWebSocketServer(httpServer, { path: '/ws' });
 
+function findPlayerSlotByWs(targetWs) {
+  for (const [slot, p] of players.entries()) {
+    if (p.ws === targetWs) return slot;
+  }
+  return null;
+}
+
 wss.on('connection', (ws, req) => {
   const url = new URL(req.url || '/ws', 'http://localhost');
   const role = url.searchParams.get('role') || 'player';
@@ -250,7 +258,59 @@ wss.on('connection', (ws, req) => {
       try {
         const msg = JSON.parse(raw);
         if (msg.type === 'kick' && players.has(msg.slot)) {
-          players.get(msg.slot).ws.close(1000);
+          const p = players.get(msg.slot);
+          tecoManager.sendInput(msg.slot, emptyState());
+          try { p.ws.send(JSON.stringify({ type: 'kicked' })); } catch {}
+          p.ws.close(1000);
+        } else if (msg.type === 'mute' && players.has(msg.slot)) {
+          const p = players.get(msg.slot);
+          p.muted = Boolean(msg.muted);
+          tecoManager.sendInput(msg.slot, p.muted ? emptyState() : p.state);
+          forwardToVirtualBridge({ type: 'input', slot: msg.slot, state: p.muted ? emptyState() : p.state });
+          broadcastToHosts({ type: 'players', players: serializePlayers() });
+        } else if (msg.type === 'reassign') {
+          const from = Number(msg.from);
+          const to = Number(msg.to);
+          if (from === to || from < 1 || from > MAX_PLAYERS || to < 1 || to > MAX_PLAYERS) return;
+          if (!players.has(from)) return;
+
+          if (players.has(to)) {
+            // Live swap: keep existing Teco slots alive and swap phone records between them
+            const pa = players.get(from);
+            const pb = players.get(to);
+            pa.slot = to;
+            pb.slot = from;
+            players.set(to, pa);
+            players.set(from, pb);
+
+            const stA = tecoManager.clients.get(to)?.getStatus();
+            const stB = tecoManager.clients.get(from)?.getStatus();
+            tecoManager.sendInput(to, pa.muted ? emptyState() : pa.state);
+            tecoManager.sendInput(from, pb.muted ? emptyState() : pb.state);
+            try { pa.ws.send(JSON.stringify({ type: 'assigned', slot: to, picoConnected: Boolean(stA?.connected) })); } catch {}
+            try { pb.ws.send(JSON.stringify({ type: 'assigned', slot: from, picoConnected: Boolean(stB?.connected) })); } catch {}
+          } else {
+            // Move to empty slot
+            const pa = players.get(from);
+            players.delete(from);
+            tecoManager.sendInput(from, emptyState());
+            tecoManager.disconnectSlot(from);
+            forwardToVirtualBridge({ type: 'disconnect', slot: from });
+
+            pa.slot = to;
+            players.set(to, pa);
+            const tecoClient = tecoManager.connectSlot(to);
+            forwardToVirtualBridge({ type: 'connect', slot: to });
+            try {
+              pa.ws.send(JSON.stringify({
+                type: 'assigned',
+                slot: to,
+                picoConnected: Boolean(tecoClient?.phase === 'READY'),
+              }));
+            } catch {}
+          }
+          broadcastToHosts({ type: 'players', players: serializePlayers() });
+          broadcastToHosts({ type: 'meta', meta: getServerMeta() });
         }
       } catch {}
     });
@@ -260,46 +320,48 @@ wss.on('connection', (ws, req) => {
   }
 
   // Player controller connection
-  let playerSlot = null;
-
   ws.on('message', (raw) => {
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
 
     if (msg.type === 'hello') {
-      const slot = findFreeSlot(Number(msg.preferredSlot));
+      const existing = findPlayerSlotByWs(ws);
+      const slot = existing || findFreeSlot(Number(msg.preferredSlot));
       if (!slot) {
         ws.send(JSON.stringify({ type: 'full', maxPlayers: MAX_PLAYERS }));
         ws.close(1000);
         return;
       }
 
-      playerSlot = slot;
-      const record = {
-        slot,
-        id: msg.clientId || `p${slot}`,
-        inputSource: msg.inputSource || 'touch',
-        deviceLabel: String(msg.deviceLabel || 'Web').slice(0, 32),
-        picoConnected: false,
-        state: emptyState(),
-        connectedAt: Date.now(),
-        ws,
-      };
-      players.set(slot, record);
+      if (!existing) {
+        const record = {
+          slot,
+          id: msg.clientId || `p${slot}`,
+          inputSource: msg.inputSource || 'touch',
+          deviceLabel: String(msg.deviceLabel || 'Web').slice(0, 32),
+          muted: false,
+          picoConnected: false,
+          state: emptyState(),
+          connectedAt: Date.now(),
+          ws,
+        };
+        players.set(slot, record);
 
-      // Start native TecoGamePad client session directly to PICO PARK (UDP 61515 + TCP 61516)!
-      const tecoClient = tecoManager.connectSlot(slot);
+        // Start native TecoGamePad client session directly to PICO PARK (UDP 61515 + TCP 61516)!
+        const tecoClient = tecoManager.connectSlot(slot);
 
-      ws.send(JSON.stringify({
-        type: 'assigned',
-        slot,
-        picoConnected: Boolean(tecoClient?.phase === 'READY'),
-      }));
-      forwardToVirtualBridge({ type: 'connect', slot });
-      broadcastToHosts({ type: 'players', players: serializePlayers() });
+        ws.send(JSON.stringify({
+          type: 'assigned',
+          slot,
+          picoConnected: Boolean(tecoClient?.phase === 'READY'),
+        }));
+        forwardToVirtualBridge({ type: 'connect', slot });
+        broadcastToHosts({ type: 'players', players: serializePlayers() });
+      }
       return;
     }
 
+    const playerSlot = findPlayerSlotByWs(ws);
     if (!playerSlot || !players.has(playerSlot)) return;
     const p = players.get(playerSlot);
 
@@ -316,9 +378,11 @@ wss.on('connection', (ws, req) => {
       p.state = st;
       if (msg.src) p.inputSource = String(msg.src);
 
-      // Forward natively to PICO PARK via exact TecoGamePad protocol (UDP 61515, 3x redundant)
-      tecoManager.sendInput(playerSlot, st);
-      forwardToVirtualBridge({ type: 'input', slot: playerSlot, state: st });
+      if (!p.muted) {
+        // Forward natively to PICO PARK via exact TecoGamePad protocol (UDP 61515, 3x redundant)
+        tecoManager.sendInput(playerSlot, st);
+        forwardToVirtualBridge({ type: 'input', slot: playerSlot, state: st });
+      }
 
       broadcastToHosts({
         type: 'input',
@@ -330,7 +394,9 @@ wss.on('connection', (ws, req) => {
   });
 
   ws.on('close', () => {
+    const playerSlot = findPlayerSlotByWs(ws);
     if (playerSlot && players.get(playerSlot)?.ws === ws) {
+      tecoManager.sendInput(playerSlot, emptyState());
       players.delete(playerSlot);
       tecoManager.disconnectSlot(playerSlot);
       forwardToVirtualBridge({ type: 'disconnect', slot: playerSlot });

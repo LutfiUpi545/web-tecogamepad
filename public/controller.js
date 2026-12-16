@@ -420,11 +420,14 @@
     return 'Web';
   }
 
+  let wasKicked = false;
+
   function connect() {
     if (reconnectTimer) {
       clearTimeout(reconnectTimer);
       reconnectTimer = null;
     }
+    wasKicked = false;
 
     const params = new URLSearchParams(window.location.search);
     const customWs = params.get('ws');
@@ -465,14 +468,26 @@
         connStatusEl.textContent = msg.connected ? 'Connected' : 'Connecting...';
       } else if (msg.type === 'full') {
         connStatusEl.textContent = 'Full';
+      } else if (msg.type === 'kicked') {
+        wasKicked = true;
+        assignedSlot = null;
+        connStatusEl.textContent = 'Disconnected';
       }
     });
 
     ws.addEventListener('close', () => {
+      if (wasKicked) {
+        connStatusEl.textContent = 'Disconnected';
+        return;
+      }
       connStatusEl.textContent = 'Connecting...';
       reconnectTimer = setTimeout(connect, 1200);
     });
   }
+
+  padRoot.addEventListener('pointerdown', () => {
+    if (wasKicked) connect();
+  }, { capture: true });
 
   connect();
 })();

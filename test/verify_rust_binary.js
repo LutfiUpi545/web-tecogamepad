@@ -88,13 +88,68 @@ async function main() {
     assert.equal(p2In[0].seq, 1);
     assert.notEqual(p1In[0].from, p2In[0].from);
 
+    // Connect Host WebSocket to test Live Swap, Mute, Move-to-empty, and Kick
+    const hostWs = await new Promise((resolve, reject) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${TEST_PORT}/ws?role=host`);
+      ws.addEventListener('open', () => resolve(ws));
+      ws.addEventListener('error', reject);
+    });
+
+    const p1Events = [];
+    const p2Events = [];
+    p1.ws.addEventListener('message', (e) => p1Events.push(JSON.parse(e.data)));
+    p2.ws.addEventListener('message', (e) => p2Events.push(JSON.parse(e.data)));
+
+    // 1. Live Swap P1 <-> P2 (without dropping PICO PARK TCP sessions!)
+    inputs.length = 0;
+    hostWs.send(JSON.stringify({ type: 'reassign', from: 1, to: 2 }));
+    await new Promise((r) => setTimeout(r, 80));
+    assert.ok(p1Events.some((m) => m.type === 'assigned' && m.slot === 2 && m.picoConnected === true), 'Expected P1 live-swapped to slot 2');
+    assert.ok(p2Events.some((m) => m.type === 'assigned' && m.slot === 1 && m.picoConnected === true), 'Expected P2 live-swapped to slot 1');
+
+    // After swap, P1 (rs-p1) now sends through slot 2 (127.0.0.2)!
+    inputs.length = 0;
+    p1.ws.send(JSON.stringify({ type: 'input', src: 'touch', s: { up: true, down: false, left: false, right: false, a: false, b: false, start: false } }));
+    await new Promise((r) => setTimeout(r, 80));
+    const swappedP1 = inputs.filter((x) => x.key === 0x01);
+    assert.equal(swappedP1.length, 3);
+    assert.equal(swappedP1[0].from, '127.0.0.2', 'Swapped P1 should now transmit from slot 2 loopback IP 127.0.0.2');
+
+    // 2. Mute slot 2 -> releases held keys (0x00) and blocks new presses
+    inputs.length = 0;
+    hostWs.send(JSON.stringify({ type: 'mute', slot: 2, muted: true }));
+    await new Promise((r) => setTimeout(r, 60));
+    assert.ok(inputs.some((x) => x.from === '127.0.0.2' && x.key === 0), 'Muting should immediately release held keys');
+    inputs.length = 0;
+    p1.ws.send(JSON.stringify({ type: 'input', src: 'touch', s: { up: false, down: true, left: false, right: false, a: false, b: false, start: false } }));
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal(inputs.filter((x) => x.from === '127.0.0.2' && x.key === 0x02).length, 0, 'Muted slot must not send button presses');
+
+    // Unmute slot 2 -> resumes forwarding
+    hostWs.send(JSON.stringify({ type: 'mute', slot: 2, muted: false }));
+    await new Promise((r) => setTimeout(r, 60));
+    assert.ok(inputs.some((x) => x.from === '127.0.0.2' && x.key === 0x02), 'Unmuting should sync active state immediately');
+
+    // 3. Move slot 2 -> empty slot 4 (reconnects on 127.0.0.4)
+    hostWs.send(JSON.stringify({ type: 'reassign', from: 2, to: 4 }));
+    await new Promise((r) => setTimeout(r, 250));
+    assert.ok(p1Events.some((m) => m.type === 'assigned' && m.slot === 4), 'Expected P1 moved to slot 4');
+    assert.ok(tcpPeers.has('127.0.0.4'), `Expected TCP peer 127.0.0.4 after move, got: ${[...tcpPeers]}`);
+
+    // 4. Kick slot 1 (p2)
+    hostWs.send(JSON.stringify({ type: 'kick', slot: 1 }));
+    await new Promise((r) => setTimeout(r, 80));
+    assert.ok(p2Events.some((m) => m.type === 'kicked'), 'Expected kicked notification for slot 1');
+
+    hostWs.close();
     p1.ws.close();
     p2.ws.close();
-    console.log('✅ Standalone Rust TecoWebBridge binary verified end-to-end!');
+    console.log('✅ Standalone Rust TecoWebBridge binary verified end-to-end (incl. Live Swap, Mute, Move, Kick)!');
     console.log(`   - Ping hex : ${pings[0]}`);
     console.log(`   - TCP peers: ${[...tcpPeers].join(', ')}`);
     console.log(`   - P1 input : key=0x48 seq=1 (x3) from ${p1In[0].from}`);
     console.log(`   - P2 input : key=0x90 seq=1 (x3) from ${p2In[0].from}`);
+    console.log('   - Host ops : Live Swap P1<->P2, Mute/Unmute, Move P2->P4 (127.0.0.4), Kick verified!');
   } finally {
     proc.kill('SIGTERM');
     mockUdp.close();
