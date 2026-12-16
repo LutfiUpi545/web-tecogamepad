@@ -1,0 +1,57 @@
+name: Release TecoWebBridge
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Pure Rust TecoWebBridge.exe
+        working-directory: bridge-rs
+        run: cargo build --release
+      - name: Upload Windows binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TecoWebBridge-windows
+          path: bridge-rs/target/release/TecoWebBridge.exe
+
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Pure Rust TecoWebBridge (Linux)
+        working-directory: bridge-rs
+        run: cargo build --release
+      - name: Rename Linux binary
+        run: cp bridge-rs/target/release/TecoWebBridge bridge-rs/target/release/TecoWebBridge-linux
+      - name: Upload Linux binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TecoWebBridge-linux
+          path: bridge-rs/target/release/TecoWebBridge-linux
+
+  release:
+    needs: [build-windows, build-linux]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" release-assets/* \
+            --title "${GITHUB_REF_NAME} — Pure Rust TecoWebBridge" \
+            --generate-notes
