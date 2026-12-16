@@ -157,11 +157,26 @@ impl TecoNativeClient {
             } else {
                 None
             };
+            let mut last_err: Option<String> = None;
+            let mut sent_ok = 0usize;
             for _ in 0..TECO_REDUNDANT_SENDS {
-                let _ = sock.send_to(&pkt, dst);
-                if let Some(alt) = fb {
-                    let _ = sock.send_to(&pkt, alt);
+                match sock.send_to(&pkt, dst) {
+                    Ok(_) => sent_ok += 1,
+                    Err(e) => last_err = Some(e.to_string()),
                 }
+                if let Some(alt) = fb {
+                    if let Err(e) = sock.send_to(&pkt, alt) {
+                        last_err = Some(e.to_string());
+                    }
+                }
+            }
+            if let Some(err) = last_err {
+                eprintln!("[P{}] UDP send error to {dst}: {err}", self.slot);
+            } else if next_key != 0 {
+                println!(
+                    "[P{}] TX UDP key=0x{:02X} seq={} ({}x) -> {}",
+                    self.slot, next_key, guard.seq_time, sent_ok, dst
+                );
             }
         }
     }
@@ -230,10 +245,21 @@ fn run_loop<F: Fn(TecoSlotStatus) + Send + Sync + 'static>(
         }
         emit_status(slot, &shared, cb.as_ref());
 
-        let discovered = match discover_host(udp_host_port, &explicit_host, primary_lan_ip, &stop) {
-            Some(addr) => addr,
-            None => return,
-        };
+        let (discovered, reply_bytes, _discovery_sock) =
+            match discover_host(udp_host_port, &explicit_host, primary_lan_ip, &stop) {
+                Some(v) => v,
+                None => return,
+            };
+
+        let reply_hex: String = reply_bytes
+            .iter()
+            .take(32)
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        println!(
+            "[P{slot}] Discovery reply from {discovered} ({}B: {reply_hex})",
+            reply_bytes.len()
+        );
 
         let host_ip = discovered.ip();
         let host_udp_port = if discovered.port() == 0 {
@@ -251,7 +277,8 @@ fn run_loop<F: Fn(TecoSlotStatus) + Send + Sync + 'static>(
 
         let (tcp_stream, _alias_ip) = match connect_tcp_with_alias(host_ip, tcp_host_port, slot) {
             Ok(pair) => pair,
-            Err(_) => {
+            Err(e) => {
+                eprintln!("[P{slot}] TCP connect to {host_ip}:{tcp_host_port} failed: {e}");
                 sleep_interruptible(&stop, Duration::from_millis(1200));
                 continue;
             }
@@ -328,13 +355,16 @@ fn run_loop<F: Fn(TecoSlotStatus) + Send + Sync + 'static>(
         // Monitor TCP connection liveness + send 1.0s FORCE_SEND_SEC keepalive
         let _ = tcp_reader.set_read_timeout(Some(Duration::from_millis(200)));
         let mut reader = tcp_reader;
-        let mut buf = [0u8; 32];
+        let mut buf = [0u8; 64];
         let mut last_keepalive = Instant::now();
 
         while !stop.load(Ordering::SeqCst) {
             match reader.read(&mut buf) {
                 Ok(0) => break, // PICO PARK closed TCP session
-                Ok(_) => {}
+                Ok(n) => {
+                    let rx_hex: String = buf[..n].iter().map(|b| format!("{b:02x}")).collect();
+                    println!("[P{slot}] TCP RX ({n}B: {rx_hex})");
+                }
                 Err(ref e)
                     if e.kind() == std::io::ErrorKind::WouldBlock
                         || e.kind() == std::io::ErrorKind::TimedOut => {}
@@ -375,8 +405,11 @@ fn discover_host(
     explicit_host: &Option<String>,
     primary_lan_ip: Option<Ipv4Addr>,
     stop: &AtomicBool,
-) -> Option<SocketAddr> {
-    let sock = UdpSocket::bind("0.0.0.0:0").ok()?;
+) -> Option<(SocketAddr, Vec<u8>, UdpSocket)> {
+    // Prefer original TecoGamePad discovery port 12342, fallback to ephemeral port
+    let sock = UdpSocket::bind("0.0.0.0:12342")
+        .or_else(|_| UdpSocket::bind("0.0.0.0:0"))
+        .ok()?;
     let _ = sock.set_broadcast(true);
     let _ = sock.set_read_timeout(Some(Duration::from_millis(250)));
 
@@ -410,7 +443,7 @@ fn discover_host(
             }
         }
         match sock.recv_from(&mut recv_buf) {
-            Ok((_n, addr)) => return Some(addr),
+            Ok((n, addr)) => return Some((addr, recv_buf[..n].to_vec(), sock)),
             Err(ref e)
                 if e.kind() == std::io::ErrorKind::WouldBlock
                     || e.kind() == std::io::ErrorKind::TimedOut => {}
