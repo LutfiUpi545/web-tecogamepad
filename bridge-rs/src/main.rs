@@ -25,6 +25,9 @@ const ASSET_HOST_HTML: &[u8] = include_bytes!("../../public/host.html");
 const ASSET_HOST_CSS: &[u8] = include_bytes!("../../public/host.css");
 const ASSET_HOST_JS: &[u8] = include_bytes!("../../public/host.js");
 const ASSET_ICON_SVG: &[u8] = include_bytes!("../../public/icon.svg");
+const ASSET_FAVICON_ICO: &[u8] = include_bytes!("../../public/favicon.ico");
+const ASSET_ICON_192: &[u8] = include_bytes!("../../public/icon-192.png");
+const ASSET_ICON_512: &[u8] = include_bytes!("../../public/icon-512.png");
 const ASSET_MANIFEST: &[u8] = include_bytes!("../../public/manifest.webmanifest");
 const ASSET_SW_JS: &[u8] = include_bytes!("../../public/sw.js");
 
@@ -361,6 +364,9 @@ fn handle_connection(stream: TcpStream, state: Arc<Mutex<AppState>>) {
         "/host.css" => write_http_response(&mut s, "200 OK", "text/css; charset=utf-8", "no-store", ASSET_HOST_CSS),
         "/host.js" => write_http_response(&mut s, "200 OK", "application/javascript; charset=utf-8", "no-store", ASSET_HOST_JS),
         "/icon.svg" => write_http_response(&mut s, "200 OK", "image/svg+xml", "public, max-age=86400", ASSET_ICON_SVG),
+        "/favicon.ico" => write_http_response(&mut s, "200 OK", "image/x-icon", "public, max-age=86400", ASSET_FAVICON_ICO),
+        "/icon-192.png" => write_http_response(&mut s, "200 OK", "image/png", "public, max-age=86400", ASSET_ICON_192),
+        "/icon-512.png" => write_http_response(&mut s, "200 OK", "image/png", "public, max-age=86400", ASSET_ICON_512),
         "/manifest.webmanifest" => write_http_response(&mut s, "200 OK", "application/manifest+json", "no-cache", ASSET_MANIFEST),
         "/sw.js" => write_http_response(&mut s, "200 OK", "application/javascript; charset=utf-8", "no-cache", ASSET_SW_JS),
         "/api/info" => {

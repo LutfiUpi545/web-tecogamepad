@@ -1,10 +1,12 @@
-const CACHE_NAME = 'tecogamepad-web-v10';
+const CACHE_NAME = 'tecogamepad-web-v11';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './controller.js',
-  './icon.svg',
+  './favicon.ico',
+  './icon-192.png',
+  './icon-512.png',
   './manifest.webmanifest',
 ];
 
