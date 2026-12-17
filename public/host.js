@@ -4,20 +4,46 @@
   const $ = (id) => document.getElementById(id);
   const qrImg = $('qrImg');
   const joinUrlBox = $('joinUrlBox');
+  const copyUrlBtn = $('copyUrlBtn');
   const ipSelect = $('ipSelect');
   const bridgeStatus = $('bridgeStatus');
   const playerCount = $('playerCount');
   const slotsGrid = $('slotsGrid');
   const reserveBtns = $('reserveBtns');
 
+  const RESERVE_KEY = 'tecoweb_reserved_slots';
   let meta = null;
   let players = [];
   let hostWs = null;
+  let restoredReserve = false;
 
   function sendHostCmd(obj) {
     if (hostWs && hostWs.readyState === WebSocket.OPEN) {
       hostWs.send(JSON.stringify(obj));
     }
+  }
+
+  if (copyUrlBtn) {
+    copyUrlBtn.addEventListener('click', async () => {
+      const url = joinUrlBox.textContent.trim();
+      if (!url || url === 'Loading...') return;
+      try {
+        await navigator.clipboard.writeText(url);
+      } catch {
+        const ta = document.createElement('textarea');
+        ta.value = url;
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); } catch {}
+        ta.remove();
+      }
+      copyUrlBtn.textContent = 'Copied!';
+      copyUrlBtn.classList.add('copied');
+      setTimeout(() => {
+        copyUrlBtn.textContent = 'Copy';
+        copyUrlBtn.classList.remove('copied');
+      }, 1400);
+    });
   }
 
   if (reserveBtns) {
@@ -26,6 +52,7 @@
       if (!btn) return;
       const count = Number(btn.dataset.count);
       if (!Number.isNaN(count)) {
+        try { localStorage.setItem(RESERVE_KEY, String(count)); } catch {}
         sendHostCmd({ type: 'reserve', count });
       }
     });
@@ -221,6 +248,15 @@
         players = msg.players || [];
         renderMeta();
         renderSlots();
+        if (!restoredReserve) {
+          restoredReserve = true;
+          try {
+            const saved = Number(localStorage.getItem(RESERVE_KEY));
+            if (saved > 0 && saved <= 4 && Number(meta?.reservedSlots || 0) === 0) {
+              sendHostCmd({ type: 'reserve', count: saved });
+            }
+          } catch {}
+        }
       } else if (msg.type === 'meta') {
         meta = msg.meta;
         renderMeta();

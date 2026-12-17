@@ -41,3 +41,13 @@ cargo build --release --target x86_64-pc-windows-gnu --manifest-path bridge-rs/C
 node test/verify_rust_binary.js
 npm test
 ```
+
+## Keamanan & Verifikasi Binary (`TecoWebBridge.exe`)
+- Seluruh file release **`TecoWebBridge.exe`** dan **`TecoWebBridge-linux`** dikompilasi otomatis langsung dari source code publik melalui GitHub Actions ([`.github/workflows/release.yml`](.github/workflows/release.yml)) dan dilengkapi **`SHA256SUMS.txt`**.
+- `TecoWebBridge.exe` berjalan sebagai user biasa (`asInvoker`, tidak memerlukan hak Administrator) dan hanya membuka port lokal LAN/loopback.
+- Bila Windows SmartScreen menampilkan peringatan *"Unknown publisher"* (wajar untuk binary open-source tanpa sertifikat berbayar), klik **More info → Run anyway**, atau build langsung dari folder [`bridge-rs/`](bridge-rs/).
+
+## Lisensi & Disclaimer
+Dirilis di bawah **[MIT License](LICENSE)** — Copyright (c) 2026 LutfiUpi545.
+
+> Proyek ini adalah implementasi open-source independen dan tidak berafiliasi dengan TECOPARK maupun SEGA. *PICO PARK*, *TecoGamePad*, dan *SONIC* adalah merek dagang pemilik masing-masing.

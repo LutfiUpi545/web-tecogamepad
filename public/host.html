@@ -4,22 +4,25 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>TecoGamePad Web — PC Host</title>
-  <link rel="icon" href="/favicon.ico?v=1.2.2" sizes="any" />
-  <link rel="icon" href="/icon-192.png?v=1.2.2" type="image/png" sizes="192x192" />
-  <link rel="stylesheet" href="/host.css?v=1.2.2" />
+  <link rel="icon" href="/favicon.ico?v=1.3.0" sizes="any" />
+  <link rel="icon" href="/icon-192.png?v=1.3.0" type="image/png" sizes="192x192" />
+  <link rel="stylesheet" href="/host.css?v=1.3.0" />
 </head>
 <body>
   <main class="host-wrap">
     <section class="qr-card">
       <div class="brand-head">
-        <img class="brand-icon" src="/icon-192.png?v=1.2.2" alt="TecoGamePad" />
+        <img class="brand-icon" src="/icon-192.png?v=1.3.0" alt="TecoGamePad" />
         <h1>TecoGamePad Web</h1>
       </div>
       <p class="sub">Scan QR atau buka URL di Wi-Fi lokal yang sama</p>
       <div class="qr-box">
         <img id="qrImg" src="/api/qr.svg" alt="QR Code TecoGamePad Web" />
       </div>
-      <div id="joinUrlBox" class="url-box">Loading...</div>
+      <div class="url-row">
+        <div id="joinUrlBox" class="url-box">Loading...</div>
+        <button id="copyUrlBtn" type="button" class="copy-btn" title="Copy Gamepad URL">Copy</button>
+      </div>
       <select id="ipSelect" class="ip-select" aria-label="Network Interface"></select>
       <div id="bridgeStatus" class="bridge-status">Bridge: Checking...</div>
     </section>
@@ -46,6 +49,6 @@
     </section>
   </main>
 
-  <script src="/host.js?v=1.2.0"></script>
+  <script src="/host.js?v=1.3.0"></script>
 </body>
 </html>

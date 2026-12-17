@@ -1,6 +1,8 @@
 {
   "name": "web-tecogamepad",
-  "version": "1.0.0",
+  "version": "1.3.0",
+  "license": "MIT",
+  "author": "LutfiUpi545",
   "description": "Zero-install Web-based TecoGamePad alternative for PICO PARK series (Touchscreen, Keyboard, and HID/Gamepad API) with local PC Host Bridge",
   "type": "module",
   "scripts": {

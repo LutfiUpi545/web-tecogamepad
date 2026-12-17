@@ -49,6 +49,7 @@ struct AppState {
     tcp_port: u16,
     pico_host: Option<String>,
     lan_ip: Ipv4Addr,
+    lan_addresses: Vec<(String, Ipv4Addr)>,
     reserved_slots: usize,
     next_ws_id: u64,
     teco_pool: HashMap<usize, TecoNativeClient>,
@@ -93,10 +94,22 @@ impl AppState {
             escape_json(&discovered_host)
         };
 
+        let addrs_json: Vec<String> = self
+            .lan_addresses
+            .iter()
+            .map(|(name, ip)| {
+                format!(
+                    "{{\"name\":{},\"address\":{}}}",
+                    escape_json(name),
+                    escape_json(&ip.to_string())
+                )
+            })
+            .collect();
+
         format!(
             concat!(
                 "{{\"port\":{},\"primaryIp\":{},",
-                "\"addresses\":[{{\"name\":\"LAN\",\"address\":{}}}],",
+                "\"addresses\":[{}],",
                 "\"controllerUrl\":{},\"hostUrl\":{},\"maxPlayers\":{},",
                 "\"reservedSlots\":{},\"poolReadySlots\":[{}],",
                 "\"virtualBridgeConnected\":false,",
@@ -104,7 +117,7 @@ impl AppState {
             ),
             self.port,
             escape_json(&ip_str),
-            escape_json(&ip_str),
+            addrs_json.join(","),
             escape_json(&ctrl_url),
             escape_json(&host_url),
             MAX_PLAYERS,
@@ -252,6 +265,125 @@ fn detect_primary_lan_ipv4() -> Ipv4Addr {
         }
     }
     Ipv4Addr::LOCALHOST
+}
+
+fn is_usable_lan_ip(ip: Ipv4Addr) -> bool {
+    let o = ip.octets();
+    !ip.is_loopback() && !ip.is_unspecified() && !(o[0] == 169 && o[1] == 254)
+}
+
+fn lan_ip_priority(ip: Ipv4Addr, primary: Ipv4Addr) -> u8 {
+    if ip == primary {
+        return 0;
+    }
+    let o = ip.octets();
+    if o[0] == 192 && o[1] == 168 {
+        1
+    } else if o[0] == 10 {
+        2
+    } else if o[0] == 172 && (16..=31).contains(&o[1]) {
+        3
+    } else {
+        4
+    }
+}
+
+fn detect_all_lan_ipv4s(primary: Ipv4Addr) -> Vec<(String, Ipv4Addr)> {
+    let mut found: Vec<(String, Ipv4Addr)> = Vec::new();
+    let mut push_unique = |label: String, ip: Ipv4Addr| {
+        if !is_usable_lan_ip(ip) {
+            return;
+        }
+        if let Some(existing) = found.iter_mut().find(|(_, x)| *x == ip) {
+            if existing.0 == "LAN" && !label.is_empty() && label != "LAN" {
+                existing.0 = label;
+            }
+        } else {
+            found.push((label, ip));
+        }
+    };
+
+    if is_usable_lan_ip(primary) {
+        push_unique("LAN".to_string(), primary);
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        if let Ok(out) = Command::new("ipconfig").creation_flags(CREATE_NO_WINDOW).output() {
+            let text = String::from_utf8_lossy(&out.stdout);
+            let mut adapter = String::from("LAN");
+            for line in text.lines() {
+                let trimmed = line.trim();
+                if !line.starts_with(' ') && !line.starts_with('\t') && trimmed.ends_with(':') {
+                    let clean = trimmed
+                        .trim_end_matches(':')
+                        .replace("Wireless LAN adapter ", "")
+                        .replace("Ethernet adapter ", "");
+                    if !clean.is_empty() {
+                        adapter = clean;
+                    }
+                } else if trimmed.contains("IPv4") || trimmed.contains("IP Address") {
+                    if let Some((_, rhs)) = trimmed.split_once(':') {
+                        let ip_tok = rhs.trim().split('(').next().unwrap_or("").trim();
+                        if let Ok(ip) = ip_tok.parse::<Ipv4Addr>() {
+                            push_unique(adapter.clone(), ip);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(out) = Command::new("ip")
+            .args(["-o", "-4", "addr", "show", "up", "scope", "global"])
+            .output()
+        {
+            let text = String::from_utf8_lossy(&out.stdout);
+            for line in text.lines() {
+                let parts: Vec<&str> = line.split_whitespace().collect();
+                if parts.len() >= 4 {
+                    let iface = parts[1].to_string();
+                    if let Some(ip_str) = parts[3].split('/').next() {
+                        if let Ok(ip) = ip_str.parse::<Ipv4Addr>() {
+                            push_unique(iface, ip);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(out) = Command::new("ifconfig").output() {
+            let text = String::from_utf8_lossy(&out.stdout);
+            let mut iface = String::from("LAN");
+            for line in text.lines() {
+                if !line.starts_with(' ') && !line.starts_with('\t') {
+                    if let Some((name, _)) = line.split_once(':') {
+                        iface = name.trim().to_string();
+                    }
+                } else if let Some(rest) = line.trim().strip_prefix("inet ") {
+                    if let Some(ip_tok) = rest.split_whitespace().next() {
+                        if let Ok(ip) = ip_tok.parse::<Ipv4Addr>() {
+                            push_unique(iface.clone(), ip);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if found.is_empty() {
+        found.push(("localhost".to_string(), Ipv4Addr::LOCALHOST));
+    } else {
+        found.sort_by_key(|(_, ip)| lan_ip_priority(*ip, primary));
+    }
+    found
 }
 
 fn url_decode(input: &str) -> String {
@@ -757,13 +889,33 @@ fn main() {
         i += 1;
     }
 
-    let lan_ip = detect_primary_lan_ipv4();
+    let primary_ip = detect_primary_lan_ipv4();
+    let lan_addresses = detect_all_lan_ipv4s(primary_ip);
+    let lan_ip = lan_addresses.first().map(|(_, ip)| *ip).unwrap_or(primary_ip);
+
+    let mut bound_listener: Option<(u16, TcpListener)> = None;
+    for offset in 0..=10u16 {
+        let candidate = port.saturating_add(offset);
+        if let Ok(l) = TcpListener::bind(format!("0.0.0.0:{candidate}")) {
+            bound_listener = Some((candidate, l));
+            break;
+        }
+    }
+    let (port, listener) = match bound_listener {
+        Some(pair) => pair,
+        None => {
+            eprintln!("Failed to listen on ports {port}..={}", port.saturating_add(10));
+            std::process::exit(1);
+        }
+    };
+
     let state = Arc::new(Mutex::new(AppState {
         port,
         udp_port,
         tcp_port,
         pico_host,
         lan_ip,
+        lan_addresses: lan_addresses.clone(),
         reserved_slots,
         next_ws_id: 0,
         teco_pool: HashMap::new(),
@@ -776,24 +928,23 @@ fn main() {
         sync_teco_pool(&state, &mut st);
     }
 
-    let bind_addr = format!("0.0.0.0:{port}");
-    let listener = match TcpListener::bind(&bind_addr) {
-        Ok(l) => l,
-        Err(e) => {
-            eprintln!("Failed to listen on {bind_addr}: {e}");
-            std::process::exit(1);
-        }
-    };
-
     let host_url = format!("http://127.0.0.1:{port}/host");
     let ctrl_url = format!("http://{lan_ip}:{port}/");
 
     println!();
     println!("=======================================================");
-    println!("  TecoWebBridge (Rust) — Native PICO PARK Web Bridge");
+    println!("  TecoWebBridge v1.3.0 (Rust) — PICO PARK Web Bridge");
     println!("=======================================================");
     println!("  Host QR Page   : {host_url}");
     println!("  Gamepad URL    : {ctrl_url}");
+    if lan_addresses.len() > 1 {
+        let extras: Vec<String> = lan_addresses
+            .iter()
+            .skip(1)
+            .map(|(n, ip)| format!("{n}: http://{ip}:{port}/"))
+            .collect();
+        println!("  Other LAN IPs  : {}", extras.join(" | "));
+    }
     println!("  Native Teco    : UDP {udp_port} + TCP {tcp_port} (Auto-Discovery)");
     println!("=======================================================");
     println!("  Keep this window open while playing PICO PARK.");
