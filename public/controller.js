@@ -284,6 +284,30 @@
   window.addEventListener('orientationchange', resetPointersOnLayoutShift);
   document.addEventListener('fullscreenchange', resetPointersOnLayoutShift);
 
+  // iOS Safari ignores viewport user-scalable=no and CSS touch-action:none during 2-finger pinch-zoom
+  // and rapid double-tap zoom; blocking gesture* and touch* defaults keeps full multi-touch pointer input intact.
+  const isIOS = /iPad|iPhone|iPod/i.test(navigator.userAgent || '')
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  let lastTouchEndAt = 0;
+
+  const preventZoom = (e) => {
+    e.preventDefault();
+  };
+  document.addEventListener('gesturestart', preventZoom, { passive: false });
+  document.addEventListener('gesturechange', preventZoom, { passive: false });
+  document.addEventListener('gestureend', preventZoom, { passive: false });
+  document.addEventListener('touchstart', (e) => {
+    if (isIOS || e.touches.length > 1) e.preventDefault();
+  }, { passive: false });
+  document.addEventListener('touchmove', preventZoom, { passive: false });
+  document.addEventListener('touchend', (e) => {
+    const now = Date.now();
+    if (isIOS || now - lastTouchEndAt < 350) e.preventDefault();
+    lastTouchEndAt = now;
+  }, { passive: false });
+  document.addEventListener('dblclick', preventZoom, { passive: false });
+  document.addEventListener('contextmenu', preventZoom);
+
   // ==================== 2. AUTOMATIC KEYBOARD INPUT ====================
   const KEY_MAP = {
     ArrowUp: 'up',
