@@ -1,0 +1,26 @@
+name: CI Build & Verify
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build Pure Rust TecoWebBridge
+        working-directory: bridge-rs
+        run: cargo build --release
+      - name: Stage Linux binary for verification
+        run: |
+          mkdir -p dist
+          cp bridge-rs/target/release/TecoWebBridge dist/TecoWebBridge-rust-linux
+      - name: Run Rust end-to-end protocol tests
+        run: node test/verify_rust_binary.js
+      - name: Run Node reference bridge tests
+        run: npm test
