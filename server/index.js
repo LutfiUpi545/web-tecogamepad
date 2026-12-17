@@ -224,7 +224,7 @@ const httpServer = http.createServer((req, res) => {
 
   const ext = path.extname(fullPath).toLowerCase();
   const mime = MIME_TYPES[ext] || 'application/octet-stream';
-  const cacheHeader = safePath === '/sw.js' ? 'no-cache' : 'public, max-age=2592000';
+  const cacheHeader = ext === '.svg' ? 'public, max-age=86400' : 'no-store';
 
   res.writeHead(200, {
     'Content-Type': mime,

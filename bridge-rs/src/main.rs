@@ -293,14 +293,14 @@ fn handle_connection(stream: TcpStream, state: Arc<Mutex<AppState>>) {
 
     let mut s = stream;
     match path {
-        "/" | "/index.html" => write_http_response(&mut s, "200 OK", "text/html; charset=utf-8", "public, max-age=86400", ASSET_INDEX_HTML),
-        "/styles.css" => write_http_response(&mut s, "200 OK", "text/css; charset=utf-8", "public, max-age=86400", ASSET_STYLES_CSS),
-        "/controller.js" => write_http_response(&mut s, "200 OK", "application/javascript; charset=utf-8", "public, max-age=86400", ASSET_CONTROLLER_JS),
+        "/" | "/index.html" => write_http_response(&mut s, "200 OK", "text/html; charset=utf-8", "no-store", ASSET_INDEX_HTML),
+        "/styles.css" => write_http_response(&mut s, "200 OK", "text/css; charset=utf-8", "no-store", ASSET_STYLES_CSS),
+        "/controller.js" => write_http_response(&mut s, "200 OK", "application/javascript; charset=utf-8", "no-store", ASSET_CONTROLLER_JS),
         "/host" | "/host/" | "/host.html" => write_http_response(&mut s, "200 OK", "text/html; charset=utf-8", "no-store", ASSET_HOST_HTML),
-        "/host.css" => write_http_response(&mut s, "200 OK", "text/css; charset=utf-8", "public, max-age=86400", ASSET_HOST_CSS),
-        "/host.js" => write_http_response(&mut s, "200 OK", "application/javascript; charset=utf-8", "public, max-age=86400", ASSET_HOST_JS),
+        "/host.css" => write_http_response(&mut s, "200 OK", "text/css; charset=utf-8", "no-store", ASSET_HOST_CSS),
+        "/host.js" => write_http_response(&mut s, "200 OK", "application/javascript; charset=utf-8", "no-store", ASSET_HOST_JS),
         "/icon.svg" => write_http_response(&mut s, "200 OK", "image/svg+xml", "public, max-age=86400", ASSET_ICON_SVG),
-        "/manifest.webmanifest" => write_http_response(&mut s, "200 OK", "application/manifest+json", "public, max-age=86400", ASSET_MANIFEST),
+        "/manifest.webmanifest" => write_http_response(&mut s, "200 OK", "application/manifest+json", "no-cache", ASSET_MANIFEST),
         "/sw.js" => write_http_response(&mut s, "200 OK", "application/javascript; charset=utf-8", "no-cache", ASSET_SW_JS),
         "/api/info" => {
             let body = {

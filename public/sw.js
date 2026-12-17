@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tecogamepad-web-v8';
+const CACHE_NAME = 'tecogamepad-web-v9';
 const ASSETS = [
   './',
   './index.html',
@@ -24,19 +24,22 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  if (url.pathname.includes('/api/') || url.pathname.includes('/ws')) return;
+  if (
+    url.pathname.includes('/api/') ||
+    url.pathname.includes('/ws') ||
+    url.pathname.startsWith('/host')
+  ) {
+    return;
+  }
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      const fresh = fetch(event.request)
-        .then((res) => {
-          if (res && res.status === 200 && res.type === 'basic') {
-            const clone = res.clone();
-            caches.open(CACHE_NAME).then((c) => c.put(event.request, clone));
-          }
-          return res;
-        })
-        .catch(() => cached);
-      return cached || fresh;
-    })
+    fetch(event.request)
+      .then((res) => {
+        if (res && res.status === 200 && res.type === 'basic') {
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(event.request, clone));
+        }
+        return res;
+      })
+      .catch(() => caches.match(event.request))
   );
 });
