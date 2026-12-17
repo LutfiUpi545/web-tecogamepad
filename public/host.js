@@ -8,6 +8,7 @@
   const bridgeStatus = $('bridgeStatus');
   const playerCount = $('playerCount');
   const slotsGrid = $('slotsGrid');
+  const reserveBtns = $('reserveBtns');
 
   let meta = null;
   let players = [];
@@ -19,6 +20,25 @@
     }
   }
 
+  if (reserveBtns) {
+    reserveBtns.addEventListener('click', (e) => {
+      const btn = e.target.closest('.res-btn');
+      if (!btn) return;
+      const count = Number(btn.dataset.count);
+      if (!Number.isNaN(count)) {
+        sendHostCmd({ type: 'reserve', count });
+      }
+    });
+  }
+
+  function renderReserveBar() {
+    if (!reserveBtns || !meta) return;
+    const cur = Number(meta.reservedSlots || 0);
+    reserveBtns.querySelectorAll('.res-btn').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.count) === cur);
+    });
+  }
+
   function setQR(url) {
     joinUrlBox.textContent = url;
     qrImg.src = `/api/qr.svg?url=${encodeURIComponent(url)}&t=${Date.now()}`;
@@ -26,6 +46,7 @@
 
   function renderMeta() {
     if (!meta) return;
+    renderReserveBar();
     const prev = ipSelect.value;
     ipSelect.innerHTML = '';
     const urls = (meta.addresses && meta.addresses.length)
@@ -45,7 +66,7 @@
 
     if (meta.tecoNative?.readyCount > 0) {
       bridgeStatus.className = 'bridge-status ok';
-      bridgeStatus.textContent = `PICO PARK Connected (${meta.tecoNative.discoveredHost || 'local'} • ${meta.tecoNative.readyCount} pad active)`;
+      bridgeStatus.textContent = `PICO PARK Connected (${meta.tecoNative.discoveredHost || 'local'} • ${meta.tecoNative.readyCount} slot active)`;
     } else if (meta.virtualBridgeConnected) {
       bridgeStatus.className = 'bridge-status ok';
       bridgeStatus.textContent = 'PC Virtual Gamepad Bridge: Connected';
@@ -76,6 +97,8 @@
 
   function renderSlots() {
     const maxSlots = meta?.maxPlayers || 8;
+    const reserved = Number(meta?.reservedSlots || 0);
+    const poolReady = new Set(meta?.poolReadySlots || []);
     playerCount.textContent = `${players.length} / ${maxSlots}`;
     const bySlot = new Map(players.map((p) => [p.slot, p]));
     slotsGrid.innerHTML = '';
@@ -84,8 +107,17 @@
       const p = bySlot.get(s);
       const el = document.createElement('div');
       if (!p) {
-        el.className = 'slot-item empty';
-        el.textContent = `P${s} — Empty`;
+        if (s <= reserved) {
+          el.className = 'slot-item reserved';
+          const tag = poolReady.has(s) ? 'Holding' : 'Waiting game';
+          el.innerHTML = `<strong>P${s} — Laptop</strong><span>Keyboard / USB • ${tag}</span>`;
+        } else if (poolReady.has(s)) {
+          el.className = 'slot-item placeholder';
+          el.innerHTML = `<strong>P${s} — Hold Slot</strong><span>Silent placeholder</span>`;
+        } else {
+          el.className = 'slot-item empty';
+          el.textContent = `P${s} — Empty`;
+        }
         slotsGrid.appendChild(el);
         continue;
       }
@@ -192,6 +224,9 @@
       } else if (msg.type === 'meta') {
         meta = msg.meta;
         renderMeta();
+        if (!document.activeElement || document.activeElement.tagName !== 'SELECT') {
+          renderSlots();
+        }
       } else if (msg.type === 'players') {
         players = msg.players || [];
         renderSlots();

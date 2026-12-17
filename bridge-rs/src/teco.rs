@@ -84,22 +84,26 @@ struct SharedClientState {
 pub struct TecoNativeClient {
     slot: usize,
     stop_flag: Arc<AtomicBool>,
+    ready_flag: Arc<AtomicBool>,
     shared: Arc<Mutex<SharedClientState>>,
 }
 
 impl TecoNativeClient {
+    #[allow(clippy::too_many_arguments)]
     pub fn spawn<F>(
         slot: usize,
         udp_host_port: u16,
         tcp_host_port: u16,
         explicit_host: Option<String>,
         primary_lan_ip: Option<Ipv4Addr>,
+        prev_ready: Option<Arc<AtomicBool>>,
         on_status: F,
     ) -> Self
     where
         F: Fn(TecoSlotStatus) + Send + Sync + 'static,
     {
         let stop_flag = Arc::new(AtomicBool::new(false));
+        let ready_flag = Arc::new(AtomicBool::new(false));
         let shared = Arc::new(Mutex::new(SharedClientState {
             phase: "DISCOVERING",
             host_ip: String::new(),
@@ -112,6 +116,7 @@ impl TecoNativeClient {
         }));
 
         let stop_bg = Arc::clone(&stop_flag);
+        let ready_bg = Arc::clone(&ready_flag);
         let shared_bg = Arc::clone(&shared);
         let cb = Arc::new(on_status);
 
@@ -122,6 +127,8 @@ impl TecoNativeClient {
                 tcp_host_port,
                 explicit_host,
                 primary_lan_ip,
+                prev_ready,
+                ready_bg,
                 stop_bg,
                 shared_bg,
                 cb,
@@ -131,8 +138,13 @@ impl TecoNativeClient {
         Self {
             slot,
             stop_flag,
+            ready_flag,
             shared,
         }
+    }
+
+    pub fn ready_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.ready_flag)
     }
 
     pub fn update_state(&self, state: PadState) {
@@ -193,6 +205,7 @@ impl TecoNativeClient {
 
     pub fn stop(&self) {
         self.stop_flag.store(true, Ordering::SeqCst);
+        self.ready_flag.store(false, Ordering::SeqCst);
         if let Ok(mut guard) = self.shared.lock() {
             if let Some(tcp) = guard.tcp_stream.take() {
                 let _ = tcp.shutdown(std::net::Shutdown::Both);
@@ -228,11 +241,14 @@ fn run_loop<F: Fn(TecoSlotStatus) + Send + Sync + 'static>(
     tcp_host_port: u16,
     explicit_host: Option<String>,
     primary_lan_ip: Option<Ipv4Addr>,
+    prev_ready: Option<Arc<AtomicBool>>,
+    ready_flag: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
     shared: Arc<Mutex<SharedClientState>>,
     cb: Arc<F>,
 ) {
     while !stop.load(Ordering::SeqCst) {
+        ready_flag.store(false, Ordering::SeqCst);
         {
             let mut g = shared.lock().unwrap();
             g.phase = "DISCOVERING";
@@ -244,6 +260,20 @@ fn run_loop<F: Fn(TecoSlotStatus) + Send + Sync + 'static>(
             }
         }
         emit_status(slot, &shared, cb.as_ref());
+
+        // Enforce strict P1 -> P2 -> P3 -> ... -> P8 TCP connection order in PICO PARK
+        if let Some(ref prev) = prev_ready {
+            while !stop.load(Ordering::SeqCst) && !prev.load(Ordering::SeqCst) {
+                thread::sleep(Duration::from_millis(25));
+            }
+            if stop.load(Ordering::SeqCst) {
+                return;
+            }
+            sleep_interruptible(&stop, Duration::from_millis(60));
+            if stop.load(Ordering::SeqCst) {
+                return;
+            }
+        }
 
         let (discovered, reply_bytes, _discovery_sock) =
             match discover_host(udp_host_port, &explicit_host, primary_lan_ip, &stop) {
@@ -338,6 +368,7 @@ fn run_loop<F: Fn(TecoSlotStatus) + Send + Sync + 'static>(
             g.phase = "READY";
             encode_input_packet(g.seq_time, g.current_key)
         };
+        ready_flag.store(true, Ordering::SeqCst);
         emit_status(slot, &shared, cb.as_ref());
 
         // Send initial state

@@ -130,26 +130,36 @@ async function main() {
     await new Promise((r) => setTimeout(r, 60));
     assert.ok(inputs.some((x) => x.from === '127.0.0.2' && x.key === 0x02), 'Unmuting should sync active state immediately');
 
-    // 3. Move slot 2 -> empty slot 4 (reconnects on 127.0.0.4)
+    // 3. Move slot 2 -> empty slot 4 (must connect P3 placeholder first, then P4 in strict sequential order!)
     hostWs.send(JSON.stringify({ type: 'reassign', from: 2, to: 4 }));
-    await new Promise((r) => setTimeout(r, 250));
+    await new Promise((r) => setTimeout(r, 450));
     assert.ok(p1Events.some((m) => m.type === 'assigned' && m.slot === 4), 'Expected P1 moved to slot 4');
+    assert.ok(tcpPeers.has('127.0.0.3'), `Expected silent placeholder TCP peer 127.0.0.3, got: ${[...tcpPeers]}`);
     assert.ok(tcpPeers.has('127.0.0.4'), `Expected TCP peer 127.0.0.4 after move, got: ${[...tcpPeers]}`);
+    const order = [...tcpPeers];
+    assert.ok(order.indexOf('127.0.0.1') < order.indexOf('127.0.0.2'), `Expected .1 before .2, got: ${order}`);
+    assert.ok(order.indexOf('127.0.0.2') < order.indexOf('127.0.0.3'), `Expected .2 before .3, got: ${order}`);
+    assert.ok(order.indexOf('127.0.0.3') < order.indexOf('127.0.0.4'), `Expected .3 before .4, got: ${order}`);
 
-    // 4. Kick slot 1 (p2)
-    hostWs.send(JSON.stringify({ type: 'kick', slot: 1 }));
+    // 4. Laptop Reserve P1-P2 -> auto-bumps p2 (currently on slot 1) to slot 3!
+    hostWs.send(JSON.stringify({ type: 'reserve', count: 2 }));
+    await new Promise((r) => setTimeout(r, 120));
+    assert.ok(p2Events.some((m) => m.type === 'assigned' && m.slot === 3), 'Expected P2 auto-bumped from slot 1 to slot 3 when Laptop reserves P1-P2');
+
+    // 5. Kick slot 3 (p2)
+    hostWs.send(JSON.stringify({ type: 'kick', slot: 3 }));
     await new Promise((r) => setTimeout(r, 80));
-    assert.ok(p2Events.some((m) => m.type === 'kicked'), 'Expected kicked notification for slot 1');
+    assert.ok(p2Events.some((m) => m.type === 'kicked'), 'Expected kicked notification for slot 3');
 
     hostWs.close();
     p1.ws.close();
     p2.ws.close();
-    console.log('✅ Standalone Rust TecoWebBridge binary verified end-to-end (incl. Live Swap, Mute, Move, Kick)!');
+    console.log('✅ Standalone Rust TecoWebBridge binary verified end-to-end (incl. Sequential Placeholders, Laptop Reserve, Live Swap, Mute, Kick)!');
     console.log(`   - Ping hex : ${pings[0]}`);
-    console.log(`   - TCP peers: ${[...tcpPeers].join(', ')}`);
+    console.log(`   - TCP order: ${order.join(' -> ')}`);
     console.log(`   - P1 input : key=0x48 seq=1 (x3) from ${p1In[0].from}`);
     console.log(`   - P2 input : key=0x90 seq=1 (x3) from ${p2In[0].from}`);
-    console.log('   - Host ops : Live Swap P1<->P2, Mute/Unmute, Move P2->P4 (127.0.0.4), Kick verified!');
+    console.log('   - Host ops : Live Swap P1<->P2, Mute/Unmute, Move P2->P4 (with P3 placeholder), Reserve P1-P2 (auto-bump), Kick verified!');
   } finally {
     proc.kill('SIGTERM');
     mockUdp.close();

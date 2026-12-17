@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>TecoGamePad Web — PC Host</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/host.css?v=1.1.1" />
+  <link rel="stylesheet" href="/host.css?v=1.2.0" />
 </head>
 <body>
   <main class="host-wrap">
@@ -25,10 +25,23 @@
         <h2>Connected Gamepads</h2>
         <span id="playerCount">0 / 8</span>
       </div>
+      <div class="reserve-bar">
+        <div class="reserve-label">
+          <strong>Slot Laptop (Keyboard / Stik USB)</strong>
+          <span>Tahan slot awal agar HP otomatis mulai di karakter berikutnya (tidak bentrok)</span>
+        </div>
+        <div id="reserveBtns" class="reserve-btns" role="group" aria-label="Reserve slots for laptop">
+          <button type="button" class="res-btn" data-count="0">Off</button>
+          <button type="button" class="res-btn" data-count="1">P1</button>
+          <button type="button" class="res-btn" data-count="2">P1–P2</button>
+          <button type="button" class="res-btn" data-count="3">P1–P3</button>
+          <button type="button" class="res-btn" data-count="4">P1–P4</button>
+        </div>
+      </div>
       <div id="slotsGrid" class="slots-grid"></div>
     </section>
   </main>
 
-  <script src="/host.js?v=1.1.1"></script>
+  <script src="/host.js?v=1.2.0"></script>
 </body>
 </html>
