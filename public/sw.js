@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tecogamepad-web-v12';
+const CACHE_NAME = 'tecogamepad-web-v13';
 const ASSETS = [
   './',
   './index.html',

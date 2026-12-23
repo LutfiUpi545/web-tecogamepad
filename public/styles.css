@@ -1,9 +1,9 @@
 :root {
   --bg: #FFFFFF;
-  --ink: #141414;
+  --ink: #000000;
   --key-bg: #FFFFFF;
   --key-pressed: #BFFFE9;
-  --stroke: clamp(1.75px, 0.34vmin, 2.6px);
+  --stroke: clamp(3px, min(0.88dvh, 0.42vw), 5.5px);
 }
 
 * {
@@ -24,7 +24,7 @@ html, body {
   overscroll-behavior: none;
   background: var(--bg);
   color: var(--ink);
-  font-family: ui-monospace, 'Cascadia Mono', 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   user-select: none;
   -webkit-user-select: none;
   -webkit-text-size-adjust: 100%;
@@ -44,24 +44,24 @@ html, body {
   grid-template-areas: "dpad ab";
   align-items: center;
   justify-items: center;
-  padding-top: max(clamp(54px, 18dvh, 110px), calc(env(safe-area-inset-top) + 42px));
-  padding-right: max(clamp(8px, 1.8vw, 26px), calc(env(safe-area-inset-right) * 0.65));
-  padding-bottom: max(clamp(10px, 3dvh, 24px), env(safe-area-inset-bottom));
-  padding-left: max(clamp(8px, 1.8vw, 26px), calc(env(safe-area-inset-left) * 0.65));
+  padding-top: max(clamp(12px, 5.5dvh, 40px), env(safe-area-inset-top));
+  padding-right: max(clamp(16px, 4.6vw, 56px), calc(env(safe-area-inset-right) * 0.75));
+  padding-bottom: max(clamp(8px, 2.5dvh, 24px), env(safe-area-inset-bottom));
+  padding-left: max(clamp(16px, 4.6vw, 56px), calc(env(safe-area-inset-left) * 0.75));
   touch-action: none;
 }
 
 .conn-status {
   position: absolute;
-  top: max(clamp(8px, 2.6dvh, 22px), env(safe-area-inset-top));
+  top: max(clamp(12px, 10.5dvh, 64px), env(safe-area-inset-top));
   left: 50%;
   transform: translateX(-50%);
-  font-size: clamp(13px, min(4.2dvh, 3.2vw), 26px);
-  font-weight: 500;
-  letter-spacing: 0.16em;
+  font-size: clamp(20px, min(9.2dvh, 4.6vw), 56px);
+  font-weight: 400;
+  letter-spacing: 0.01em;
   color: var(--ink);
   text-align: center;
-  line-height: 1.2;
+  line-height: 1.15;
   white-space: nowrap;
   pointer-events: none;
 }
@@ -69,7 +69,7 @@ html, body {
 .teco-key {
   background: var(--key-bg);
   border: var(--stroke) solid var(--ink);
-  border-radius: clamp(6px, min(2.2dvh, 1.8vw), 14px);
+  border-radius: clamp(9px, min(3.1dvh, 1.8vw), 20px);
   transition: background-color 0.03s linear;
   pointer-events: none;
 }
@@ -90,8 +90,8 @@ html, body {
 }
 
 .dpad-grid {
-  --sq: clamp(46px, min(21dvh, 12.2vw), 124px);
-  --gap: clamp(3px, min(1.3dvh, 0.9vw), 10px);
+  --sq: clamp(50px, min(22.6dvh, 10.6vw), 146px);
+  --gap: clamp(3px, min(1.0dvh, 0.5vw), 9px);
   display: grid;
   grid-template-columns: repeat(3, var(--sq));
   grid-template-rows: repeat(3, var(--sq));
@@ -117,11 +117,11 @@ html, body {
 }
 
 .ab-group {
-  --ab-w: clamp(54px, min(25dvh, 14.8vw), 152px);
-  --ab-h: clamp(104px, min(48dvh, 28.5vw), 286px);
+  --ab-w: clamp(64px, min(30.4dvh, 13.8vw), 196px);
+  --ab-h: clamp(114px, min(51.5dvh, 25.5vw), 340px);
   display: flex;
   align-items: center;
-  gap: clamp(10px, 2.2vw, 26px);
+  gap: clamp(12px, min(8.6dvh, 3.9vw), 52px);
 }
 
 .btn-rect {
@@ -132,7 +132,7 @@ html, body {
 /* Bottom-center: horizontal START button */
 .start-zone {
   position: absolute;
-  bottom: max(clamp(8px, 2.8dvh, 22px), env(safe-area-inset-bottom));
+  bottom: max(clamp(12px, 9.8dvh, 52px), env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -142,6 +142,6 @@ html, body {
 }
 
 .btn-start {
-  width: clamp(92px, min(33dvh, 21vw), 204px);
-  height: clamp(32px, min(11.5dvh, 7.2vw), 66px);
+  width: clamp(116px, min(40.5dvh, 18.4vw), 260px);
+  height: clamp(40px, min(15.2dvh, 7.6vw), 96px);
 }
